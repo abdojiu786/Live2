@@ -1,0 +1,6 @@
+pyTelegramBotAPI>=4.14.0
+streamlink>=6.0.0
+TikTokLive>=6.0.0
+requests>=2.31.0
+psutil>=5.9.0
+yt-dlp>=2024.8.6

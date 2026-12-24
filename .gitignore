@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+*.tmp
+*.lock
+.venv/
+data/
+slate_*.flv
+README.md
+Dockerfile
+DEPLOY_BOTH.ps1
+setup_all.py
