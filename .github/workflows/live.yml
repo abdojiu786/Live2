@@ -8,7 +8,7 @@ on:
         required: false
         default: "false"
   schedule:
-    - cron: '15,35,55 * * * *'
+    - cron: '5,25,45 * * * *'
 
 env:
   MY_NAME: Live2
@@ -169,10 +169,10 @@ jobs:
           LANDSCAPE_720_BUFSIZE: "12000k"
           LANDSCAPE_720_PRESET: "superfast"
           LANDSCAPE_720_SHARPEN: "0"
-          LANDSCAPE_CROP_X: "0.105"
-          LANDSCAPE_CROP_Y: "0.0"
-          LANDSCAPE_CROP_W: "0.788"
-          LANDSCAPE_CROP_H: "0.521"
+          LANDSCAPE_CROP_X: "0.125"
+          LANDSCAPE_CROP_Y: "0.170"
+          LANDSCAPE_CROP_W: "0.750"
+          LANDSCAPE_CROP_H: "0.660"
         run: |
           mkdir -p data
           rm -f /tmp/daemon_ready /tmp/bot_ready /tmp/supervisor_stop
@@ -289,7 +289,7 @@ jobs:
             pkill -KILL -x mbuffer || true
 
             for attempt in 1 2 3 4 5; do
-              if curl -sf --max-time 5 -X POST "http://$IP:9001/activate" > /dev/null 2>&1; then
+              if curl -sf --max-time 15 -X POST "http://$IP:9001/activate" > /dev/null 2>&1; then
                 echo "✅ تم التسليم والتفعيل الفوري بنجاح (المحاولة $attempt)!"
                 break
               fi

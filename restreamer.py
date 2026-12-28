@@ -126,10 +126,10 @@ WORKER_HANDOFF_WAIT_SEC = env_value("WORKER_HANDOFF_WAIT_SEC", 180.0, float)
 DISABLE_WORKER_OFFLOAD = env_value("DISABLE_WORKER_OFFLOAD", 0, int)
 ALLOW_LOCAL_LANDSCAPE = env_value("ALLOW_LOCAL_LANDSCAPE", 0, int)
 
-LANDSCAPE_CROP_X = env_value("LANDSCAPE_CROP_X", 0.105, float)
-LANDSCAPE_CROP_Y = env_value("LANDSCAPE_CROP_Y", 0.0, float)
-LANDSCAPE_CROP_W = env_value("LANDSCAPE_CROP_W", 0.788, float)
-LANDSCAPE_CROP_H = env_value("LANDSCAPE_CROP_H", 0.521, float)
+LANDSCAPE_CROP_X = env_value("LANDSCAPE_CROP_X", 0.125, float)
+LANDSCAPE_CROP_Y = env_value("LANDSCAPE_CROP_Y", 0.170, float)
+LANDSCAPE_CROP_W = env_value("LANDSCAPE_CROP_W", 0.750, float)
+LANDSCAPE_CROP_H = env_value("LANDSCAPE_CROP_H", 0.660, float)
 
 LANDSCAPE_MAIN_CROP = {
     "x": "max(0,if(gt(ih,iw),0,trunc((iw-min(iw,ih*0.542*16/9))/2/2)*2))",
@@ -139,10 +139,18 @@ LANDSCAPE_MAIN_CROP = {
 }
 
 LANDSCAPE_CAPCUT_CROP = {
-    "x": f"max(0,if(gt(ih,iw),0,trunc(iw*{LANDSCAPE_CROP_X:.4f}/2)*2))",
-    "y": f"max(0,if(gt(ih,iw),if(gt(ih,iw*1.5),trunc(ih*0.22/2)*2,trunc(ih*0.012/2)*2),trunc(ih*{LANDSCAPE_CROP_Y:.4f}/2)*2))",
-    "w": f"min(trunc(iw/2)*2,if(gt(ih,iw),trunc(iw/2)*2,trunc(iw*{LANDSCAPE_CROP_W:.4f}/2)*2))",
-    "h": f"min(trunc(ih/2)*2,if(gt(ih,iw),trunc((iw*9/16+1)/2)*2,trunc(ih*{LANDSCAPE_CROP_H:.4f}/2)*2))",
+    "x": f"max(0,trunc(iw*{LANDSCAPE_CROP_X:.4f}/2)*2)",
+    "y": (
+        f"max(0,if(gt(ih,iw),"
+        f"if(gt(ih,iw*1.5),trunc((ih*0.22+iw*9/16*{LANDSCAPE_CROP_Y:.4f})/2)*2,trunc((ih*0.012+iw*9/16*{LANDSCAPE_CROP_Y:.4f})/2)*2),"
+        f"trunc(ih*{LANDSCAPE_CROP_Y:.4f}/2)*2))"
+    ),
+    "w": f"min(trunc(iw/2)*2,trunc(iw*{LANDSCAPE_CROP_W:.4f}/2)*2)",
+    "h": (
+        f"min(trunc(ih/2)*2,if(gt(ih,iw),"
+        f"trunc((iw*9/16*{LANDSCAPE_CROP_H:.4f}+1)/2)*2,"
+        f"trunc(ih*{LANDSCAPE_CROP_H:.4f}/2)*2))"
+    ),
 }
 
 
@@ -284,11 +292,20 @@ def build_persistent_pipeline(
                 target_fps = LANDSCAPE_720_FPS
                 target_gop = LANDSCAPE_720_GOP
                 sharpen_stage = "unsharp=3:3:0.35:3:3:0.0," if LANDSCAPE_720_SHARPEN else ""
+                if layout == "landscape_capcut":
+                    scale_stage = (
+                        f"scale=w={LANDSCAPE_720_W}:h={LANDSCAPE_720_H}:force_original_aspect_ratio=increase:flags=lanczos,"
+                        f"crop={LANDSCAPE_720_W}:{LANDSCAPE_720_H},"
+                    )
+                else:
+                    scale_stage = (
+                        f"scale=w={LANDSCAPE_720_W}:h={LANDSCAPE_720_H}:force_original_aspect_ratio=decrease:flags=lanczos,"
+                        f"pad={LANDSCAPE_720_W}:{LANDSCAPE_720_H}:(ow-iw)/2:(oh-ih)/2:black,"
+                    )
                 vf_filter = (
                     f"fps={target_fps},"
                     f"crop=w={cw}:h={ch}:x={cx}:y={cy},"
-                    f"scale=w={LANDSCAPE_720_W}:h={LANDSCAPE_720_H}:force_original_aspect_ratio=decrease:flags=lanczos,"
-                    f"pad={LANDSCAPE_720_W}:{LANDSCAPE_720_H}:(ow-iw)/2:(oh-ih)/2:black,"
+                    f"{scale_stage}"
                     f"{sharpen_stage}"
                     "setsar=1,"
                     "format=yuv420p"
@@ -624,8 +641,66 @@ class _HttpStreamAdapter:
             pass
 
 
+class _HlsFfmpegAdapter:
+    """Remux an HLS (.m3u8) source into an FLV byte stream for FlvSessionSplicer."""
+
+    def __init__(self, hls_url: str):
+        cmd = [
+            "ffmpeg",
+            "-hide_banner",
+            "-nostdin",
+            "-loglevel",
+            "error",
+            "-user_agent",
+            (
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) "
+                "Chrome/131.0.0.0 Safari/537.36"
+            ),
+            "-headers",
+            "Referer: https://www.tiktok.com/\r\n",
+            "-i",
+            hls_url,
+            "-c",
+            "copy",
+            "-f",
+            "flv",
+            "pipe:1",
+        ]
+        self.proc = subprocess.Popen(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+        )
+        self.closed = False
+
+    def read(self, size: int = 65536) -> bytes:
+        if self.closed or self.proc.stdout is None:
+            return b""
+        return self.proc.stdout.read(size)
+
+    def close(self) -> None:
+        if self.closed:
+            return
+        self.closed = True
+        try:
+            if self.proc.stdout:
+                self.proc.stdout.close()
+        except Exception:
+            pass
+        try:
+            self.proc.terminate()
+            self.proc.wait(timeout=2)
+        except Exception:
+            try:
+                self.proc.kill()
+            except Exception:
+                pass
+
+
 def _parse_stream_data_urls(stream_data_raw) -> dict[str, str]:
     urls: dict[str, str] = {}
+    hls_urls: dict[str, str] = {}
     if not stream_data_raw:
         return urls
     try:
@@ -656,12 +731,61 @@ def _parse_stream_data_urls(stream_data_raw) -> dict[str, str]:
         if ql in ("ao", "audio", "audio_only"):
             continue
         main_obj = qobj.get("main") or {}
-        flv_url = main_obj.get("flv") if isinstance(main_obj, dict) else None
+        if not isinstance(main_obj, dict):
+            continue
+        mapped = key_map.get(ql, ql)
+        flv_url = main_obj.get("flv")
         if isinstance(flv_url, str) and flv_url.startswith("http"):
-            mapped = key_map.get(qname.lower(), qname.lower())
             if mapped not in urls:
                 urls[mapped] = flv_url
-    return urls
+        hls_url = main_obj.get("hls")
+        if isinstance(hls_url, str) and hls_url.startswith("http"):
+            if mapped not in hls_urls:
+                hls_urls[mapped] = f"hls+{hls_url}"
+    return urls or hls_urls
+
+
+def _extract_stream_url_dict(stream_url: dict) -> dict[str, str]:
+    if not isinstance(stream_url, dict):
+        return {}
+    sd_raw = ((stream_url.get("live_core_sdk_data") or {}).get("pull_data") or {}).get("stream_data")
+    urls = _parse_stream_data_urls(sd_raw)
+    if urls and not all(v.startswith("hls+") for v in urls.values()):
+        return urls
+    flv_pull = stream_url.get("flv_pull_url") or {}
+    if isinstance(flv_pull, dict) and flv_pull:
+        out: dict[str, str] = {}
+        for k, v in flv_pull.items():
+            if isinstance(v, str) and v.startswith("http"):
+                kl = k.lower()
+                if "origin" in kl:
+                    out["origin"] = v
+                elif "uhd" in kl or "full_hd" in kl:
+                    out["h264_uhd"] = v
+                elif "hd" in kl:
+                    out["h264_hd"] = v
+                elif "sd" in kl:
+                    out["h264_sd"] = v
+                elif "ld" in kl:
+                    out["h264_ld"] = v
+                else:
+                    out[kl] = v
+        if out:
+            return out
+    if urls:
+        return urls
+    hls_map = stream_url.get("hls_pull_url_map") or {}
+    if isinstance(hls_map, dict) and hls_map:
+        out = {}
+        for k, v in hls_map.items():
+            if isinstance(v, str) and v.startswith("http"):
+                out[k.lower()] = f"hls+{v}"
+        if out:
+            return out
+    hls_single = stream_url.get("hls_pull_url")
+    if isinstance(hls_single, str) and hls_single.startswith("http"):
+        return {"best": f"hls+{hls_single}"}
+    return {}
 
 
 def fetch_tiktok_direct_urls(http_session, user: str) -> dict[str, str]:
@@ -674,9 +798,11 @@ def fetch_tiktok_direct_urls(http_session, user: str) -> dict[str, str]:
         "Referer": "https://www.tiktok.com/",
         "Accept-Language": "en-US,en;q=0.9",
     }
+    sess = http_session if http_session is not None else requests.Session()
+    room_id = None
     page_url = f"https://www.tiktok.com/@{user}/live"
     try:
-        resp = requests.get(page_url, headers=headers, timeout=10)
+        resp = sess.get(page_url, headers=headers, timeout=10)
         if resp.status_code == 200:
             found_sigi = "SIGI_STATE" in resp.text
             last_status = None
@@ -699,6 +825,7 @@ def fetch_tiktok_direct_urls(http_session, user: str) -> dict[str, str]:
                 )
                 if live_room:
                     last_status = live_room.get("status")
+                    room_id = room_id or live_room.get("roomId") or live_room.get("id")
                     sd_raw = ((live_room.get("streamData") or {}).get("pull_data") or {}).get("stream_data")
                     if sd_raw:
                         try:
@@ -706,28 +833,28 @@ def fetch_tiktok_direct_urls(http_session, user: str) -> dict[str, str]:
                         except Exception:
                             pass
                         urls = _parse_stream_data_urls(sd_raw)
-                        if urls and last_status == 2:
+                        if urls and last_status in (2, None):
                             return urls
-            log(f"[{user}] [HTML] 200 len={len(resp.text)} sigi={found_sigi} status={last_status} raw_keys={raw_keys}")
+            if not room_id:
+                rm = re.search(r'"roomId"\s*:\s*"(\d{10,})"', resp.text)
+                if rm:
+                    room_id = rm.group(1)
+            log(f"[{user}] [HTML] 200 len={len(resp.text)} sigi={found_sigi} status={last_status} room={room_id} raw_keys={raw_keys}")
         else:
             log(f"[{user}] [HTML] HTTP {resp.status_code} len={len(resp.text)}")
     except Exception as exc:
         log(f"[{user}] [HTML] error: {exc}")
 
     try:
-        s = requests.Session()
-        s.headers.update(headers)
-        try:
-            s.get("https://www.tiktok.com/", timeout=8)
-        except Exception:
-            pass
         for host in ("https://www.tiktok.com", "https://webcast.tiktok.com"):
             try:
                 api_url = f"{host}/api-live/user/room/?aid=1988&uniqueId={user}&sourceType=54"
-                resp = s.get(api_url, timeout=8)
+                resp = sess.get(api_url, headers=headers, timeout=8)
                 if resp.status_code == 200 and resp.text.strip().startswith("{"):
                     payload = resp.json()
-                    live_room = (payload.get("data") or {}).get("liveRoom") or {}
+                    data_obj = payload.get("data") or {}
+                    live_room = data_obj.get("liveRoom") or {}
+                    room_id = room_id or live_room.get("roomId") or data_obj.get("roomId")
                     if live_room.get("status") == 2:
                         sd_raw = ((live_room.get("streamData") or {}).get("pull_data") or {}).get("stream_data")
                         urls = _parse_stream_data_urls(sd_raw)
@@ -737,6 +864,19 @@ def fetch_tiktok_direct_urls(http_session, user: str) -> dict[str, str]:
                 pass
     except Exception:
         pass
+
+    if room_id:
+        try:
+            info_url = f"https://webcast.tiktok.com/webcast/room/info/?aid=1988&room_id={room_id}"
+            resp = sess.get(info_url, headers=headers, timeout=8)
+            if resp.status_code == 200 and resp.text.strip().startswith("{"):
+                data_obj = resp.json().get("data") or {}
+                if data_obj.get("status") in (2, None):
+                    urls = _extract_stream_url_dict(data_obj.get("stream_url") or {})
+                    if urls:
+                        return urls
+        except Exception:
+            pass
     return {}
 
 def _fetch_tiktok_ytdlp_urls(user: str) -> dict[str, str]:
@@ -745,7 +885,7 @@ def _fetch_tiktok_ytdlp_urls(user: str) -> dict[str, str]:
             [sys.executable, "-m", "yt_dlp", "--no-warnings", "-j", f"https://www.tiktok.com/@{user}/live"],
             capture_output=True,
             text=True,
-            timeout=15,
+            timeout=20,
         )
         if proc.returncode != 0 or not proc.stdout.strip():
             err_tail = (proc.stderr or "").strip().splitlines()[-1:] or [""]
@@ -753,26 +893,30 @@ def _fetch_tiktok_ytdlp_urls(user: str) -> dict[str, str]:
             return {}
         info = json.loads(proc.stdout.strip().splitlines()[-1])
         urls: dict[str, str] = {}
+        hls_urls: dict[str, str] = {}
         for fmt in info.get("formats") or []:
             u = fmt.get("url") or ""
             ext = (fmt.get("ext") or "").lower()
             fid = (fmt.get("format_id") or "").lower()
             if not u.startswith("http"):
                 continue
+            if "origin" in fid:
+                qkey = "origin"
+            elif "uhd" in fid or "full_hd" in fid:
+                qkey = "h264_uhd"
+            elif "hd" in fid:
+                qkey = "h264_hd"
+            elif "sd" in fid:
+                qkey = "h264_sd"
+            elif "ld" in fid:
+                qkey = "h264_ld"
+            else:
+                qkey = "best"
             if ext == "flv" or ".flv" in u:
-                if "origin" in fid:
-                    urls.setdefault("origin", u)
-                elif "uhd" in fid:
-                    urls.setdefault("h264_uhd", u)
-                elif "hd" in fid:
-                    urls.setdefault("h264_hd", u)
-                elif "sd" in fid:
-                    urls.setdefault("h264_sd", u)
-                elif "ld" in fid:
-                    urls.setdefault("h264_ld", u)
-                else:
-                    urls.setdefault("best", u)
-        return urls
+                urls.setdefault(qkey, u)
+            elif ext == "m3u8" or ".m3u8" in u or "hls" in fid:
+                hls_urls.setdefault(qkey, f"hls+{u}")
+        return urls or hls_urls
     except Exception:
         return {}
 
@@ -782,9 +926,17 @@ def _fetch_tiktok_live_lib_urls(user: str) -> dict[str, str]:
         return {}
 
     async def _query():
-        client = TikTokLiveClient(unique_id=f"@{user}")
-        info = await client.retrieve_room_info()
-        return info
+        client = TikTokLiveClient(unique_id=user.lstrip("@"))
+        try:
+            return await client.retrieve_room_info()
+        finally:
+            try:
+                if hasattr(client, "close"):
+                    await client.close()
+                elif hasattr(client, "web") and hasattr(client.web, "close"):
+                    await client.web.close()
+            except Exception:
+                pass
 
     try:
         info = asyncio.run(_query())
@@ -792,30 +944,7 @@ def _fetch_tiktok_live_lib_urls(user: str) -> dict[str, str]:
             return {}
         if info.get("status") not in (2, None):
             return {}
-        stream_url = info.get("stream_url") or {}
-        sd_raw = ((stream_url.get("live_core_sdk_data") or {}).get("pull_data") or {}).get("stream_data")
-        urls = _parse_stream_data_urls(sd_raw)
-        if urls:
-            return urls
-        flv_pull = stream_url.get("flv_pull_url") or {}
-        if isinstance(flv_pull, dict):
-            out: dict[str, str] = {}
-            for k, v in flv_pull.items():
-                if isinstance(v, str) and v.startswith("http"):
-                    kl = k.lower()
-                    if "origin" in kl:
-                        out["origin"] = v
-                    elif "uhd" in kl or "full_hd" in kl:
-                        out["h264_uhd"] = v
-                    elif "hd" in kl:
-                        out["h264_hd"] = v
-                    elif "sd" in kl:
-                        out["h264_sd"] = v
-                    elif "ld" in kl:
-                        out["h264_ld"] = v
-                    else:
-                        out[kl] = v
-            return out
+        return _extract_stream_url_dict(info.get("stream_url") or {})
     except Exception as exc:
         log(f"[{user}] [TIKTOKLIVE] error: {str(exc)[:140]}")
     return {}
@@ -994,6 +1123,14 @@ class ChannelRelay:
             if lib_urls:
                 log(f"[{self.user}] [CHECK] Live detected via TikTokLive: {', '.join(sorted(lib_urls.keys()))}")
                 return lib_urls
+
+            try:
+                sl_streams = self.session.streams(self.tiktok_url)
+                if sl_streams:
+                    log(f"[{self.user}] [CHECK] Live detected via Streamlink: {', '.join(sorted(sl_streams.keys()))}")
+                    return sl_streams
+            except Exception as exc:
+                log(f"[{self.user}] [STREAMLINK] error: {str(exc)[:140]}")
 
             return {}
 
@@ -1199,9 +1336,12 @@ class ChannelRelay:
         self.last_hevc_error = False
         try:
             if isinstance(stream, str):
-                resp = self.session.http.get(stream, stream=True, timeout=15)
-                resp.raise_for_status()
-                fd = _HttpStreamAdapter(resp)
+                if stream.startswith("hls+"):
+                    fd = _HlsFfmpegAdapter(stream[4:])
+                else:
+                    resp = self.session.http.get(stream, stream=True, timeout=15)
+                    resp.raise_for_status()
+                    fd = _HttpStreamAdapter(resp)
             else:
                 fd = stream.open()
         except Exception as exc:
