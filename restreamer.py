@@ -93,16 +93,16 @@ X264_PRESET = env_value("X264_PRESET", "superfast")
 REENCODE_THREADS = env_value("REENCODE_THREADS", 2, int)
 GOP = max(1, FPS * 2)
 
-LANDSCAPE_720_W = env_value("LANDSCAPE_720_W", 1280, int)
-LANDSCAPE_720_H = env_value("LANDSCAPE_720_H", 720, int)
+LANDSCAPE_720_W = env_value("LANDSCAPE_720_W", 1920, int)
+LANDSCAPE_720_H = env_value("LANDSCAPE_720_H", 1080, int)
 LANDSCAPE_720_FPS = env_value("LANDSCAPE_720_FPS", 30, int)
 LANDSCAPE_720_GOP = max(1, LANDSCAPE_720_FPS * 2)
-LANDSCAPE_720_BITRATE = env_value("LANDSCAPE_720_BITRATE", "4000k")
-LANDSCAPE_720_MINRATE = env_value("LANDSCAPE_720_MINRATE", "3500k")
-LANDSCAPE_720_MAXRATE = env_value("LANDSCAPE_720_MAXRATE", "4500k")
-LANDSCAPE_720_BUFSIZE = env_value("LANDSCAPE_720_BUFSIZE", "8000k")
+LANDSCAPE_720_BITRATE = env_value("LANDSCAPE_720_BITRATE", "6000k")
+LANDSCAPE_720_MINRATE = env_value("LANDSCAPE_720_MINRATE", "5000k")
+LANDSCAPE_720_MAXRATE = env_value("LANDSCAPE_720_MAXRATE", "6500k")
+LANDSCAPE_720_BUFSIZE = env_value("LANDSCAPE_720_BUFSIZE", "12000k")
 LANDSCAPE_720_PRESET = env_value("LANDSCAPE_720_PRESET", X264_PRESET)
-LANDSCAPE_720_SHARPEN = env_value("LANDSCAPE_720_SHARPEN", 1, int)
+LANDSCAPE_720_SHARPEN = env_value("LANDSCAPE_720_SHARPEN", 0, int)
 
 LANDSCAPE_1440_BITRATE = env_value("LANDSCAPE_1440_BITRATE", "13800k")
 LANDSCAPE_1440_MINRATE = env_value("LANDSCAPE_1440_MINRATE", "11730k")
@@ -126,11 +126,23 @@ WORKER_HANDOFF_WAIT_SEC = env_value("WORKER_HANDOFF_WAIT_SEC", 180.0, float)
 DISABLE_WORKER_OFFLOAD = env_value("DISABLE_WORKER_OFFLOAD", 0, int)
 ALLOW_LOCAL_LANDSCAPE = env_value("ALLOW_LOCAL_LANDSCAPE", 0, int)
 
+LANDSCAPE_CROP_X = env_value("LANDSCAPE_CROP_X", 0.105, float)
+LANDSCAPE_CROP_Y = env_value("LANDSCAPE_CROP_Y", 0.0, float)
+LANDSCAPE_CROP_W = env_value("LANDSCAPE_CROP_W", 0.788, float)
+LANDSCAPE_CROP_H = env_value("LANDSCAPE_CROP_H", 0.521, float)
+
 LANDSCAPE_MAIN_CROP = {
     "x": "max(0,if(gt(ih,iw),0,trunc((iw-min(iw,ih*0.542*16/9))/2/2)*2))",
     "y": "max(0,if(gt(ih,iw),if(gt(ih,iw*1.5),trunc(ih*0.22/2)*2,trunc(ih*0.012/2)*2),trunc(ih*0.004/2)*2))",
     "w": "min(trunc(iw/2)*2,if(gt(ih,iw),trunc(iw/2)*2,trunc(ih*0.542*16/9/2)*2))",
     "h": "min(trunc(ih/2)*2,if(gt(ih,iw),trunc((iw*9/16+1)/2)*2,trunc(ih*0.542/2)*2))",
+}
+
+LANDSCAPE_CAPCUT_CROP = {
+    "x": f"max(0,if(gt(ih,iw),0,trunc(iw*{LANDSCAPE_CROP_X:.4f}/2)*2))",
+    "y": f"max(0,if(gt(ih,iw),if(gt(ih,iw*1.5),trunc(ih*0.22/2)*2,trunc(ih*0.012/2)*2),trunc(ih*{LANDSCAPE_CROP_Y:.4f}/2)*2))",
+    "w": f"min(trunc(iw/2)*2,if(gt(ih,iw),trunc(iw/2)*2,trunc(iw*{LANDSCAPE_CROP_W:.4f}/2)*2))",
+    "h": f"min(trunc(ih/2)*2,if(gt(ih,iw),trunc((iw*9/16+1)/2)*2,trunc(ih*{LANDSCAPE_CROP_H:.4f}/2)*2))",
 }
 
 
@@ -242,7 +254,7 @@ def build_persistent_pipeline(
         force_reencode
         or is_meta
         or (not COPY_VIDEO)
-        or (layout in ("landscape_to_portrait_pad", "portrait_stable", "landscape_720p", "landscape_720p60", "landscape_1440p60"))
+        or (layout in ("landscape_to_portrait_pad", "portrait_stable", "landscape_720p", "landscape_capcut", "landscape_720p60", "landscape_1440p60"))
     )
 
     buffer_cmd = ["mbuffer", "-q", "-m", f"{BUF_MB}M"]
@@ -262,19 +274,21 @@ def build_persistent_pipeline(
         video_options = ["-c:v", "copy"]
         filler_kbps = FILLER_KBPS if (FILLER_KBPS > 0 and layout != "landscape_raw") else 0
     else:
-        if not is_meta and layout in ("landscape_720p", "landscape_720p60", "landscape_1440p60", "landscape_raw"):
-            cw = _esc_ff(LANDSCAPE_MAIN_CROP["w"])
-            ch = _esc_ff(LANDSCAPE_MAIN_CROP["h"])
-            cx = _esc_ff(LANDSCAPE_MAIN_CROP["x"])
-            cy = _esc_ff(LANDSCAPE_MAIN_CROP["y"])
-            if layout in ("landscape_720p", "landscape_720p60") or ALLOW_LOCAL_LANDSCAPE:
+        if not is_meta and layout in ("landscape_720p", "landscape_capcut", "landscape_720p60", "landscape_1440p60", "landscape_raw"):
+            _crop = LANDSCAPE_CAPCUT_CROP if layout == "landscape_capcut" else LANDSCAPE_MAIN_CROP
+            cw = _esc_ff(_crop["w"])
+            ch = _esc_ff(_crop["h"])
+            cx = _esc_ff(_crop["x"])
+            cy = _esc_ff(_crop["y"])
+            if layout in ("landscape_720p", "landscape_capcut", "landscape_720p60") or ALLOW_LOCAL_LANDSCAPE:
                 target_fps = LANDSCAPE_720_FPS
                 target_gop = LANDSCAPE_720_GOP
                 sharpen_stage = "unsharp=3:3:0.35:3:3:0.0," if LANDSCAPE_720_SHARPEN else ""
                 vf_filter = (
                     f"fps={target_fps},"
                     f"crop=w={cw}:h={ch}:x={cx}:y={cy},"
-                    f"scale=w={LANDSCAPE_720_W}:h={LANDSCAPE_720_H}:flags=lanczos,"
+                    f"scale=w={LANDSCAPE_720_W}:h={LANDSCAPE_720_H}:force_original_aspect_ratio=decrease:flags=lanczos,"
+                    f"pad={LANDSCAPE_720_W}:{LANDSCAPE_720_H}:(ow-iw)/2:(oh-ih)/2:black,"
                     f"{sharpen_stage}"
                     "setsar=1,"
                     "format=yuv420p"
@@ -285,12 +299,12 @@ def build_persistent_pipeline(
                     "-preset", LANDSCAPE_720_PRESET,
                     "-threads", "0",
                     "-profile:v", "high",
-                    "-level", "3.1",
+                    "-level", "4.0",
                     "-b:v", LANDSCAPE_720_BITRATE,
                     "-minrate", LANDSCAPE_720_MINRATE,
                     "-maxrate", LANDSCAPE_720_MAXRATE,
                     "-bufsize", LANDSCAPE_720_BUFSIZE,
-                    "-x264-params", "nal-hrd=cbr:force-cfr=1:scenecut=0:aq-mode=2:aq-strength=0.9:deblock=-1,-1",
+                    "-x264-params", "rc-lookahead=0:sync-lookahead=0:aq-mode=1:subme=1:scenecut=0",
                     "-r", str(target_fps),
                     "-fps_mode", "cfr",
                     "-g", str(target_gop),
@@ -899,7 +913,7 @@ class ChannelRelay:
         self.needs_reencode = (
             self.is_meta
             or (not COPY_VIDEO)
-            or (self.layout in ("landscape_to_portrait_pad", "portrait_stable", "landscape_720p", "landscape_720p60", "landscape_1440p60"))
+            or (self.layout in ("landscape_to_portrait_pad", "portrait_stable", "landscape_720p", "landscape_capcut", "landscape_720p60", "landscape_1440p60"))
         )
         self.force_reencode = False
         self.hevc_qualities: dict[str, float] = {}
@@ -1891,7 +1905,7 @@ def _choose_offload_target_pool(configured: list[dict]) -> Optional[str]:
 
 
 def _is_landscape_layout(layout: str) -> bool:
-    return layout in ("landscape_720p", "landscape_1440p60", "landscape_720p60")
+    return layout in ("landscape_720p", "landscape_capcut", "landscape_1440p60", "landscape_720p60")
 
 
 def _pick_heaviest_local_stream(active_relays: list[ChannelRelay]) -> Optional[ChannelRelay]:
