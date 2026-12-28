@@ -40,6 +40,7 @@ ALLOW_LOCAL_LANDSCAPE = os.environ.get("ALLOW_LOCAL_LANDSCAPE", "0").strip() == 
 KNOWN_LAYOUTS = (
     "portrait_copy",
     "landscape_720p",
+    "landscape_capcut",
 )
 
 PLATFORM_SERVERS = {
@@ -66,11 +67,12 @@ def get_layout_title(layout_code: str) -> str:
     mapping = {
         "portrait_copy": "📱 بث طولي عادي (كل الصيغ)",
         "portrait_stable": "📱 بث طولي عادي (كل الصيغ)",
-        "landscape_720p": "🖥️ بث عرضي 720p بدون جيست (كل الصيغ)",
-        "landscape_720p60": "🖥️ بث عرضي 720p بدون جيست (كل الصيغ)",
-        "landscape_1440p60": "🖥️ بث عرضي 720p بدون جيست (كل الصيغ)",
-        "landscape_to_portrait_pad": "🖥️ بث عرضي 720p بدون جيست (كل الصيغ)",
-        "landscape_raw": "🖥️ بث عرضي 720p بدون جيست (كل الصيغ)",
+        "landscape_720p": "🖥️ عرضي عادي 1080p (الأبعاد القديمة)",
+        "landscape_capcut": "✂️ عرضي بأبعاد كاب كات 1080p",
+        "landscape_720p60": "🖥️ عرضي عادي 1080p (الأبعاد القديمة)",
+        "landscape_1440p60": "🖥️ عرضي عادي 1080p (الأبعاد القديمة)",
+        "landscape_to_portrait_pad": "🖥️ عرضي عادي 1080p (الأبعاد القديمة)",
+        "landscape_raw": "🖥️ عرضي عادي 1080p (الأبعاد القديمة)",
     }
     return mapping.get(layout_code, "📱 بث طولي عادي (كل الصيغ)")
 
@@ -494,7 +496,10 @@ def register_handlers(tg_bot: telebot.TeleBot) -> None:
             markup = types.InlineKeyboardMarkup(row_width=1)
             markup.add(
                 types.InlineKeyboardButton("📱 بث طولي عادي (كل الصيغ)", callback_data="orient_portrait"),
-                *([types.InlineKeyboardButton("🖥️ بث عرضي 720p بدون جيست (كل الصيغ)", callback_data="orient_landscape_720")] if not PORTRAIT_ONLY else []),
+                *([
+                    types.InlineKeyboardButton("🖥️ عرضي عادي 1080p (الأبعاد القديمة)", callback_data="orient_landscape_720"),
+                    types.InlineKeyboardButton("✂️ عرضي بأبعاد كاب كات 1080p", callback_data="orient_landscape_capcut"),
+                ] if not PORTRAIT_ONLY else []),
                 types.InlineKeyboardButton("❌ إلغاء", callback_data="cancel_flow"),
             )
             tg_bot.send_message(
@@ -521,7 +526,10 @@ def register_handlers(tg_bot: telebot.TeleBot) -> None:
             markup = types.InlineKeyboardMarkup(row_width=1)
             markup.add(
                 types.InlineKeyboardButton("📱 بث طولي عادي (كل الصيغ)", callback_data="orient_portrait"),
-                *([types.InlineKeyboardButton("🖥️ بث عرضي 720p بدون جيست (كل الصيغ)", callback_data="orient_landscape_720")] if not PORTRAIT_ONLY else []),
+                *([
+                    types.InlineKeyboardButton("🖥️ عرضي عادي 1080p (الأبعاد القديمة)", callback_data="orient_landscape_720"),
+                    types.InlineKeyboardButton("✂️ عرضي بأبعاد كاب كات 1080p", callback_data="orient_landscape_capcut"),
+                ] if not PORTRAIT_ONLY else []),
                 types.InlineKeyboardButton("❌ إلغاء", callback_data="cancel_flow"),
             )
             tg_bot.send_message(
@@ -564,7 +572,7 @@ def register_handlers(tg_bot: telebot.TeleBot) -> None:
             )
 
 
-    @tg_bot.callback_query_handler(func=lambda call: call.data in ("orient_portrait", "orient_landscape", "orient_landscape_720"))
+    @tg_bot.callback_query_handler(func=lambda call: call.data in ("orient_portrait", "orient_landscape", "orient_landscape_720", "orient_landscape_capcut"))
     def handle_orient(call):
         if not is_admin(call.from_user):
             return
@@ -573,7 +581,12 @@ def register_handlers(tg_bot: telebot.TeleBot) -> None:
         if chat_id not in USER_STATES:
             return
         data = USER_STATES[chat_id]
-        data["layout"] = "portrait_copy" if call.data == "orient_portrait" else "landscape_720p"
+        if call.data == "orient_portrait":
+            data["layout"] = "portrait_copy"
+        elif call.data == "orient_landscape_capcut":
+            data["layout"] = "landscape_capcut"
+        else:
+            data["layout"] = "landscape_720p"
         finalize_add_stream(tg_bot, chat_id, call.message.message_id, data)
 
     @tg_bot.callback_query_handler(func=lambda call: call.data.startswith("chlayout_"))
@@ -622,7 +635,7 @@ def register_handlers(tg_bot: telebot.TeleBot) -> None:
                 streams[idx]["pool"] = "master"
             elif matched_layout == "portrait_copy" and str(streams[idx].get("pool", "")).startswith("landscape-"):
                 streams[idx]["pool"] = "master"
-            elif matched_layout in ("landscape_720p", "landscape_1440p60"):
+            elif matched_layout in ("landscape_720p", "landscape_capcut", "landscape_1440p60"):
                 streams[idx]["pool"] = f"landscape-{streams[idx]['id']}"
             return idx
 
