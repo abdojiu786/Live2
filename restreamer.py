@@ -89,7 +89,7 @@ FB_LANDSCAPE_BITRATE = env_value("FB_LANDSCAPE_BITRATE", "6000k")
 IG_CANVAS_BITRATE = env_value("IG_CANVAS_BITRATE", "3500k")
 META_PACE_BUFFER_SEC = env_value("META_PACE_BUFFER_SEC", 60.0, float)
 FPS = env_value("FPS", 30, int)
-X264_PRESET = env_value("X264_PRESET", "veryfast")
+X264_PRESET = env_value("X264_PRESET", "superfast")
 REENCODE_THREADS = env_value("REENCODE_THREADS", 2, int)
 GOP = max(1, FPS * 2)
 
@@ -97,12 +97,13 @@ LANDSCAPE_720_W = env_value("LANDSCAPE_720_W", 1920, int)
 LANDSCAPE_720_H = env_value("LANDSCAPE_720_H", 1080, int)
 LANDSCAPE_720_FPS = env_value("LANDSCAPE_720_FPS", 30, int)
 LANDSCAPE_720_GOP = max(1, LANDSCAPE_720_FPS * 2)
-LANDSCAPE_720_BITRATE = env_value("LANDSCAPE_720_BITRATE", "9500k")
+LANDSCAPE_720_BITRATE = env_value("LANDSCAPE_720_BITRATE", "12000k")
 LANDSCAPE_720_MINRATE = env_value("LANDSCAPE_720_MINRATE", "8000k")
-LANDSCAPE_720_MAXRATE = env_value("LANDSCAPE_720_MAXRATE", "10500k")
-LANDSCAPE_720_BUFSIZE = env_value("LANDSCAPE_720_BUFSIZE", "19000k")
-LANDSCAPE_720_PRESET = env_value("LANDSCAPE_720_PRESET", "faster")
-LANDSCAPE_720_SHARPEN = env_value("LANDSCAPE_720_SHARPEN", 1, int)
+LANDSCAPE_720_MAXRATE = env_value("LANDSCAPE_720_MAXRATE", "18000k")
+LANDSCAPE_720_BUFSIZE = env_value("LANDSCAPE_720_BUFSIZE", "36000k")
+LANDSCAPE_720_CRF = env_value("LANDSCAPE_720_CRF", 15, int)
+LANDSCAPE_720_PRESET = env_value("LANDSCAPE_720_PRESET", "superfast")
+LANDSCAPE_720_SHARPEN = env_value("LANDSCAPE_720_SHARPEN", 0, int)
 
 LANDSCAPE_1440_BITRATE = env_value("LANDSCAPE_1440_BITRATE", "13800k")
 LANDSCAPE_1440_MINRATE = env_value("LANDSCAPE_1440_MINRATE", "11730k")
@@ -283,24 +284,35 @@ def build_persistent_pipeline(
             if layout in ("landscape_720p", "landscape_capcut", "landscape_720p60") or ALLOW_LOCAL_LANDSCAPE:
                 target_fps = LANDSCAPE_720_FPS
                 target_gop = LANDSCAPE_720_GOP
-                sharpen_stage = "unsharp=5:5:0.45:5:5:0.0," if LANDSCAPE_720_SHARPEN else ""
                 if layout == "landscape_capcut":
                     scale_stage = (
-                        f"scale=w={LANDSCAPE_720_W}:h={LANDSCAPE_720_H}:force_original_aspect_ratio=increase:flags=lanczos+accurate_rnd+full_chroma_inp+full_chroma_int,"
+                        f"scale=w={LANDSCAPE_720_W}:h={LANDSCAPE_720_H}:force_original_aspect_ratio=increase:flags=bicubic,"
                         f"crop={LANDSCAPE_720_W}:{LANDSCAPE_720_H},"
                     )
                 else:
                     scale_stage = (
-                        f"scale=w={LANDSCAPE_720_W}:h={LANDSCAPE_720_H}:force_original_aspect_ratio=decrease:flags=lanczos+accurate_rnd+full_chroma_inp+full_chroma_int,"
+                        f"scale=w={LANDSCAPE_720_W}:h={LANDSCAPE_720_H}:force_original_aspect_ratio=decrease:flags=bicubic,"
                         f"pad={LANDSCAPE_720_W}:{LANDSCAPE_720_H}:(ow-iw)/2:(oh-ih)/2:black,"
                     )
                 vf_filter = (
-                    f"fps={target_fps},"
                     f"crop=w={cw}:h={ch}:x={cx}:y={cy},"
                     f"{scale_stage}"
-                    f"{sharpen_stage}"
                     "setsar=1,"
                     "format=yuv420p"
+                )
+                rate_control_args = (
+                    [
+                        "-crf", str(LANDSCAPE_720_CRF),
+                        "-maxrate", LANDSCAPE_720_MAXRATE,
+                        "-bufsize", LANDSCAPE_720_BUFSIZE,
+                    ]
+                    if LANDSCAPE_720_CRF > 0
+                    else [
+                        "-b:v", LANDSCAPE_720_BITRATE,
+                        "-minrate", LANDSCAPE_720_MINRATE,
+                        "-maxrate", LANDSCAPE_720_MAXRATE,
+                        "-bufsize", LANDSCAPE_720_BUFSIZE,
+                    ]
                 )
                 video_options = [
                     "-vf", vf_filter,
@@ -309,11 +321,8 @@ def build_persistent_pipeline(
                     "-threads", "0",
                     "-profile:v", "high",
                     "-level", "4.1",
-                    "-b:v", LANDSCAPE_720_BITRATE,
-                    "-minrate", LANDSCAPE_720_MINRATE,
-                    "-maxrate", LANDSCAPE_720_MAXRATE,
-                    "-bufsize", LANDSCAPE_720_BUFSIZE,
-                    "-x264-params", "aq-mode=2:aq-strength=0.9:deblock=-1,-1:scenecut=0",
+                    *rate_control_args,
+                    "-x264-params", "scenecut=0",
                     "-r", str(target_fps),
                     "-fps_mode", "cfr",
                     "-g", str(target_gop),
@@ -834,7 +843,7 @@ def fetch_tiktok_direct_urls(http_session, user: str) -> dict[str, str]:
                 )
                 if not room_id:
                     room_id = (
-                        ((default_scope.get("webapp.user-detail") or {}).get("userInfo") or {}).get("user", {}).get("roomId")
+                        (((default_scope.get("webapp.user-detail") or {}).get("userInfo") or {}).get("user") or {}).get("roomId")
                     )
                 if live_room:
                     last_status = live_room.get("status")
