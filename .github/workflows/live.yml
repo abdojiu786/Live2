@@ -169,10 +169,10 @@ jobs:
           LANDSCAPE_720_BUFSIZE: "12000k"
           LANDSCAPE_720_PRESET: "superfast"
           LANDSCAPE_720_SHARPEN: "0"
-          LANDSCAPE_CROP_X: "0.125"
-          LANDSCAPE_CROP_Y: "0.170"
-          LANDSCAPE_CROP_W: "0.750"
-          LANDSCAPE_CROP_H: "0.660"
+          LANDSCAPE_CROP_X: "0.105"
+          LANDSCAPE_CROP_Y: "0.0"
+          LANDSCAPE_CROP_W: "0.788"
+          LANDSCAPE_CROP_H: "0.521"
         run: |
           mkdir -p data
           rm -f /tmp/daemon_ready /tmp/bot_ready /tmp/supervisor_stop

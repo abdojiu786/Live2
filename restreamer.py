@@ -126,10 +126,10 @@ WORKER_HANDOFF_WAIT_SEC = env_value("WORKER_HANDOFF_WAIT_SEC", 180.0, float)
 DISABLE_WORKER_OFFLOAD = env_value("DISABLE_WORKER_OFFLOAD", 0, int)
 ALLOW_LOCAL_LANDSCAPE = env_value("ALLOW_LOCAL_LANDSCAPE", 0, int)
 
-LANDSCAPE_CROP_X = env_value("LANDSCAPE_CROP_X", 0.125, float)
-LANDSCAPE_CROP_Y = env_value("LANDSCAPE_CROP_Y", 0.170, float)
-LANDSCAPE_CROP_W = env_value("LANDSCAPE_CROP_W", 0.750, float)
-LANDSCAPE_CROP_H = env_value("LANDSCAPE_CROP_H", 0.660, float)
+LANDSCAPE_CROP_X = env_value("LANDSCAPE_CROP_X", 0.105, float)
+LANDSCAPE_CROP_Y = env_value("LANDSCAPE_CROP_Y", 0.0, float)
+LANDSCAPE_CROP_W = env_value("LANDSCAPE_CROP_W", 0.788, float)
+LANDSCAPE_CROP_H = env_value("LANDSCAPE_CROP_H", 0.521, float)
 
 LANDSCAPE_MAIN_CROP = {
     "x": "max(0,if(gt(ih,iw),0,trunc((iw-min(iw,ih*0.542*16/9))/2/2)*2))",
@@ -139,18 +139,10 @@ LANDSCAPE_MAIN_CROP = {
 }
 
 LANDSCAPE_CAPCUT_CROP = {
-    "x": f"max(0,trunc(iw*{LANDSCAPE_CROP_X:.4f}/2)*2)",
-    "y": (
-        f"max(0,if(gt(ih,iw),"
-        f"if(gt(ih,iw*1.5),trunc((ih*0.22+iw*9/16*{LANDSCAPE_CROP_Y:.4f})/2)*2,trunc((ih*0.012+iw*9/16*{LANDSCAPE_CROP_Y:.4f})/2)*2),"
-        f"trunc(ih*{LANDSCAPE_CROP_Y:.4f}/2)*2))"
-    ),
-    "w": f"min(trunc(iw/2)*2,trunc(iw*{LANDSCAPE_CROP_W:.4f}/2)*2)",
-    "h": (
-        f"min(trunc(ih/2)*2,if(gt(ih,iw),"
-        f"trunc((iw*9/16*{LANDSCAPE_CROP_H:.4f}+1)/2)*2,"
-        f"trunc(ih*{LANDSCAPE_CROP_H:.4f}/2)*2))"
-    ),
+    "x": f"max(0,if(gt(ih,iw),0,trunc(iw*{LANDSCAPE_CROP_X:.4f}/2)*2))",
+    "y": f"max(0,if(gt(ih,iw),if(gt(ih,iw*1.5),trunc(ih*0.22/2)*2,trunc(ih*0.012/2)*2),trunc(ih*{LANDSCAPE_CROP_Y:.4f}/2)*2))",
+    "w": f"min(trunc(iw/2)*2,if(gt(ih,iw),trunc(iw/2)*2,trunc(iw*{LANDSCAPE_CROP_W:.4f}/2)*2))",
+    "h": f"min(trunc(iw/2)*2,if(gt(ih,iw),trunc((iw*9/16+1)/2)*2,trunc(ih*{LANDSCAPE_CROP_H:.4f}/2)*2))",
 }
 
 
