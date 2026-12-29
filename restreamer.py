@@ -82,14 +82,14 @@ if AUDIO_CHANNELS != 2:
 BUF_MB = env_value("BUF_MB", 8, int)
 PREFILL_PCT = env_value("PREFILL_PCT", 0, int)
 
-VIDEO_BITRATE = env_value("VIDEO_BITRATE", "2500k")
+VIDEO_BITRATE = env_value("VIDEO_BITRATE", "4500k")
 META_BITRATE = env_value("META_BITRATE", "2500k")
 FB_PORTRAIT_BITRATE = env_value("FB_PORTRAIT_BITRATE", "3500k")
 FB_LANDSCAPE_BITRATE = env_value("FB_LANDSCAPE_BITRATE", "6000k")
 IG_CANVAS_BITRATE = env_value("IG_CANVAS_BITRATE", "3500k")
 META_PACE_BUFFER_SEC = env_value("META_PACE_BUFFER_SEC", 60.0, float)
 FPS = env_value("FPS", 30, int)
-X264_PRESET = env_value("X264_PRESET", "superfast")
+X264_PRESET = env_value("X264_PRESET", "veryfast")
 REENCODE_THREADS = env_value("REENCODE_THREADS", 2, int)
 GOP = max(1, FPS * 2)
 
@@ -97,12 +97,12 @@ LANDSCAPE_720_W = env_value("LANDSCAPE_720_W", 1920, int)
 LANDSCAPE_720_H = env_value("LANDSCAPE_720_H", 1080, int)
 LANDSCAPE_720_FPS = env_value("LANDSCAPE_720_FPS", 30, int)
 LANDSCAPE_720_GOP = max(1, LANDSCAPE_720_FPS * 2)
-LANDSCAPE_720_BITRATE = env_value("LANDSCAPE_720_BITRATE", "6000k")
-LANDSCAPE_720_MINRATE = env_value("LANDSCAPE_720_MINRATE", "5000k")
-LANDSCAPE_720_MAXRATE = env_value("LANDSCAPE_720_MAXRATE", "6500k")
-LANDSCAPE_720_BUFSIZE = env_value("LANDSCAPE_720_BUFSIZE", "12000k")
-LANDSCAPE_720_PRESET = env_value("LANDSCAPE_720_PRESET", X264_PRESET)
-LANDSCAPE_720_SHARPEN = env_value("LANDSCAPE_720_SHARPEN", 0, int)
+LANDSCAPE_720_BITRATE = env_value("LANDSCAPE_720_BITRATE", "9500k")
+LANDSCAPE_720_MINRATE = env_value("LANDSCAPE_720_MINRATE", "8000k")
+LANDSCAPE_720_MAXRATE = env_value("LANDSCAPE_720_MAXRATE", "10500k")
+LANDSCAPE_720_BUFSIZE = env_value("LANDSCAPE_720_BUFSIZE", "19000k")
+LANDSCAPE_720_PRESET = env_value("LANDSCAPE_720_PRESET", "faster")
+LANDSCAPE_720_SHARPEN = env_value("LANDSCAPE_720_SHARPEN", 1, int)
 
 LANDSCAPE_1440_BITRATE = env_value("LANDSCAPE_1440_BITRATE", "13800k")
 LANDSCAPE_1440_MINRATE = env_value("LANDSCAPE_1440_MINRATE", "11730k")
@@ -283,15 +283,15 @@ def build_persistent_pipeline(
             if layout in ("landscape_720p", "landscape_capcut", "landscape_720p60") or ALLOW_LOCAL_LANDSCAPE:
                 target_fps = LANDSCAPE_720_FPS
                 target_gop = LANDSCAPE_720_GOP
-                sharpen_stage = "unsharp=3:3:0.35:3:3:0.0," if LANDSCAPE_720_SHARPEN else ""
+                sharpen_stage = "unsharp=5:5:0.45:5:5:0.0," if LANDSCAPE_720_SHARPEN else ""
                 if layout == "landscape_capcut":
                     scale_stage = (
-                        f"scale=w={LANDSCAPE_720_W}:h={LANDSCAPE_720_H}:force_original_aspect_ratio=increase:flags=lanczos,"
+                        f"scale=w={LANDSCAPE_720_W}:h={LANDSCAPE_720_H}:force_original_aspect_ratio=increase:flags=lanczos+accurate_rnd+full_chroma_inp+full_chroma_int,"
                         f"crop={LANDSCAPE_720_W}:{LANDSCAPE_720_H},"
                     )
                 else:
                     scale_stage = (
-                        f"scale=w={LANDSCAPE_720_W}:h={LANDSCAPE_720_H}:force_original_aspect_ratio=decrease:flags=lanczos,"
+                        f"scale=w={LANDSCAPE_720_W}:h={LANDSCAPE_720_H}:force_original_aspect_ratio=decrease:flags=lanczos+accurate_rnd+full_chroma_inp+full_chroma_int,"
                         f"pad={LANDSCAPE_720_W}:{LANDSCAPE_720_H}:(ow-iw)/2:(oh-ih)/2:black,"
                     )
                 vf_filter = (
@@ -308,12 +308,12 @@ def build_persistent_pipeline(
                     "-preset", LANDSCAPE_720_PRESET,
                     "-threads", "0",
                     "-profile:v", "high",
-                    "-level", "4.0",
+                    "-level", "4.1",
                     "-b:v", LANDSCAPE_720_BITRATE,
                     "-minrate", LANDSCAPE_720_MINRATE,
                     "-maxrate", LANDSCAPE_720_MAXRATE,
                     "-bufsize", LANDSCAPE_720_BUFSIZE,
-                    "-x264-params", "rc-lookahead=0:sync-lookahead=0:aq-mode=1:subme=1:scenecut=0",
+                    "-x264-params", "aq-mode=2:aq-strength=0.9:deblock=-1,-1:scenecut=0",
                     "-r", str(target_fps),
                     "-fps_mode", "cfr",
                     "-g", str(target_gop),
@@ -341,7 +341,7 @@ def build_persistent_pipeline(
                     "-minrate", LANDSCAPE_1440_MINRATE,
                     "-maxrate", LANDSCAPE_1440_MAXRATE,
                     "-bufsize", LANDSCAPE_1440_BUFSIZE,
-                    "-x264-params", "rc-lookahead=0:sync-lookahead=0:aq-mode=1:subme=1:scenecut=0",
+                    "-x264-params", "aq-mode=2:aq-strength=0.9:deblock=-1,-1:scenecut=0",
                     "-r", str(target_fps),
                     "-fps_mode", "cfr",
                     "-g", str(target_gop),
@@ -651,6 +651,14 @@ class _HlsFfmpegAdapter:
             ),
             "-headers",
             "Referer: https://www.tiktok.com/\r\n",
+            "-reconnect",
+            "1",
+            "-reconnect_streamed",
+            "1",
+            "-reconnect_delay_max",
+            "5",
+            "-rw_timeout",
+            "15000000",
             "-i",
             hls_url,
             "-c",
@@ -705,16 +713,18 @@ def _parse_stream_data_urls(stream_data_raw) -> dict[str, str]:
 
     key_map = {
         "origin": "origin",
+        "original": "origin",
         "uhd": "h264_uhd",
-        "uhd_60": "h264_uhd",
+        "uhd_60": "h264_uhd60",
         "full_hd": "h264_uhd",
-        "full_hd_60": "h264_uhd",
+        "full_hd_60": "h264_uhd60",
         "hd": "h264_hd",
-        "hd_60": "h264_hd",
+        "hd_60": "h264_hd60",
         "sd": "h264_sd",
         "sd_60": "h264_sd",
         "md": "h264_md",
         "ld": "h264_ld",
+        "auto": "best",
     }
     for qname, qobj in data_map.items():
         if not isinstance(qobj, dict):
@@ -734,7 +744,14 @@ def _parse_stream_data_urls(stream_data_raw) -> dict[str, str]:
         if isinstance(hls_url, str) and hls_url.startswith("http"):
             if mapped not in hls_urls:
                 hls_urls[mapped] = f"hls+{hls_url}"
-    return urls or hls_urls
+    if urls:
+        high_keys = ("origin", "h264_uhd60", "h264_uhd", "h264_hd60", "h264_hd")
+        if not any(k in urls for k in high_keys):
+            for hk in high_keys:
+                if hk in hls_urls and hk not in urls:
+                    urls[hk] = hls_urls[hk]
+        return urls
+    return hls_urls
 
 
 def _extract_stream_url_dict(stream_url: dict) -> dict[str, str]:
@@ -815,6 +832,10 @@ def fetch_tiktok_direct_urls(http_session, user: str) -> dict[str, str]:
                     or (default_scope.get("LiveRoom") or {}).get("liveRoomUserInfo", {}).get("liveRoom")
                     or {}
                 )
+                if not room_id:
+                    room_id = (
+                        ((default_scope.get("webapp.user-detail") or {}).get("userInfo") or {}).get("user", {}).get("roomId")
+                    )
                 if live_room:
                     last_status = live_room.get("status")
                     room_id = room_id or live_room.get("roomId") or live_room.get("id")
@@ -827,8 +848,12 @@ def fetch_tiktok_direct_urls(http_session, user: str) -> dict[str, str]:
                         urls = _parse_stream_data_urls(sd_raw)
                         if urls and last_status in (2, None):
                             return urls
+                    if last_status in (2, None) and isinstance(live_room.get("streamUrl"), dict):
+                        urls = _extract_stream_url_dict(live_room["streamUrl"])
+                        if urls:
+                            return urls
             if not room_id:
-                rm = re.search(r'"roomId"\s*:\s*"(\d{10,})"', resp.text)
+                rm = re.search(r'"room(?:Id|_id)"\s*:\s*"?(\d{10,})"?', resp.text)
                 if rm:
                     room_id = rm.group(1)
             log(f"[{user}] [HTML] 200 len={len(resp.text)} sigi={found_sigi} status={last_status} room={room_id} raw_keys={raw_keys}")
@@ -852,23 +877,35 @@ def fetch_tiktok_direct_urls(http_session, user: str) -> dict[str, str]:
                         urls = _parse_stream_data_urls(sd_raw)
                         if urls:
                             return urls
+                        if isinstance(live_room.get("streamUrl"), dict):
+                            urls = _extract_stream_url_dict(live_room["streamUrl"])
+                            if urls:
+                                return urls
             except Exception:
                 pass
     except Exception:
         pass
 
     if room_id:
-        try:
-            info_url = f"https://webcast.tiktok.com/webcast/room/info/?aid=1988&room_id={room_id}"
-            resp = sess.get(info_url, headers=headers, timeout=8)
-            if resp.status_code == 200 and resp.text.strip().startswith("{"):
-                data_obj = resp.json().get("data") or {}
-                if data_obj.get("status") in (2, None):
-                    urls = _extract_stream_url_dict(data_obj.get("stream_url") or {})
-                    if urls:
-                        return urls
-        except Exception:
-            pass
+        for info_url in (
+            f"https://webcast.tiktok.com/webcast/room/info/?aid=1988&room_id={room_id}",
+            f"https://www.tiktok.com/api/live/detail/?aid=1988&roomID={room_id}",
+        ):
+            try:
+                resp = sess.get(info_url, headers=headers, timeout=8)
+                if resp.status_code == 200 and resp.text.strip().startswith("{"):
+                    root = resp.json()
+                    data_obj = root.get("data") or root.get("LiveRoomInfo") or {}
+                    if data_obj.get("status") in (2, None):
+                        urls = _extract_stream_url_dict(data_obj.get("stream_url") or {})
+                        if urls:
+                            return urls
+                        sd_raw = ((data_obj.get("streamData") or {}).get("pull_data") or {}).get("stream_data")
+                        urls = _parse_stream_data_urls(sd_raw)
+                        if urls:
+                            return urls
+            except Exception:
+                pass
     return {}
 
 def _fetch_tiktok_ytdlp_urls(user: str) -> dict[str, str]:
@@ -948,9 +985,9 @@ def select_stream(
     skip_qualities: Optional[set[str]] = None,
 ):
     skipped = skip_qualities or set()
-    ordered = ("origin", "h264_uhd", "h264_hd", "hd", "best")
+    ordered = ("origin", "h264_uhd60", "h264_uhd", "h264_hd60", "h264_hd", "hd", "best")
     if needs_reencode or ALLOW_H264_FALLBACK:
-        ordered = ("origin", "h264_uhd", "h264_hd", "hd", "best", "h264_sd", "h264_md", "h264_ld")
+        ordered = ("origin", "h264_uhd60", "h264_uhd", "h264_hd60", "h264_hd", "hd", "best", "h264_sd", "h264_md", "h264_ld")
 
     for candidate in ordered:
         if candidate in streams and candidate not in skipped:
@@ -980,7 +1017,7 @@ class LiveEndMonitor(threading.Thread):
                 continue
 
             try:
-                client = TikTokLiveClient(unique_id=f"@{self.owner.user}")
+                client = TikTokLiveClient(unique_id=self.owner.user.lstrip("@"))
 
                 @client.on(ConnectEvent)
                 async def on_connect(event):
@@ -1119,8 +1156,16 @@ class ChannelRelay:
             try:
                 sl_streams = self.session.streams(self.tiktok_url)
                 if sl_streams:
-                    log(f"[{self.user}] [CHECK] Live detected via Streamlink: {', '.join(sorted(sl_streams.keys()))}")
-                    return sl_streams
+                    normalized_sl = {}
+                    for k, sobj in sl_streams.items():
+                        s_url = getattr(sobj, "url", None)
+                        s_type = type(sobj).__name__.lower()
+                        if isinstance(s_url, str) and s_url.startswith("http") and ("hls" in s_type or ".m3u8" in s_url):
+                            normalized_sl[k] = f"hls+{s_url}"
+                        else:
+                            normalized_sl[k] = sobj
+                    log(f"[{self.user}] [CHECK] Live detected via Streamlink: {', '.join(sorted(normalized_sl.keys()))}")
+                    return normalized_sl
             except Exception as exc:
                 log(f"[{self.user}] [STREAMLINK] error: {str(exc)[:140]}")
 
